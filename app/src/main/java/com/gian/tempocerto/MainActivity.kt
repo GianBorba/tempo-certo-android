@@ -30,6 +30,9 @@ import java.util.Locale
 class MainActivity : Activity() {
 
     private lateinit var container: LinearLayout
+    private lateinit var tabBar: LinearLayout
+    private lateinit var scrollView: ScrollView
+    private var currentTab = 0
     private var place: Place = Place("Ijuí", "Rio Grande do Sul", -28.3878, -53.9150)
     private var forecasts: List<SourceForecast> = emptyList()
     private var pending: Map<SourceKind, String> = emptyMap()
@@ -53,7 +56,6 @@ class MainActivity : Activity() {
         place = Store.place(this)
         Notifier.ensureChannel(this)
 
-        val scroll = ScrollView(this)
         val gradient = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
@@ -62,12 +64,27 @@ class MainActivity : Activity() {
                 Color.parseColor("#06182E")
             )
         )
-        scroll.background = gradient
+        val rootLayout = LinearLayout(this)
+        rootLayout.orientation = LinearLayout.VERTICAL
+        rootLayout.background = gradient
+
+        scrollView = ScrollView(this)
+        scrollView.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        )
         container = LinearLayout(this)
         container.orientation = LinearLayout.VERTICAL
-        container.setPadding(dp(16), dp(20), dp(16), dp(28))
-        scroll.addView(container)
-        setContentView(scroll)
+        container.setPadding(dp(16), dp(20), dp(16), dp(16))
+        scrollView.addView(container)
+        rootLayout.addView(scrollView)
+
+        tabBar = LinearLayout(this)
+        tabBar.orientation = LinearLayout.HORIZONTAL
+        tabBar.background = rounded(Color.parseColor("#E60A2748"), 0)
+        tabBar.setPadding(dp(8), dp(8), dp(8), dp(10))
+        rootLayout.addView(tabBar)
+
+        setContentView(rootLayout)
 
         render()
         load()
@@ -157,6 +174,118 @@ class MainActivity : Activity() {
         return layout
     }
 
+    private fun rainSymbol(mm: Double, condition: String = ""): String = when {
+        condition.contains("Trovoada", true) -> "⛈️"
+        mm >= 10 -> "🌧️"
+        mm >= 2.5 -> "🌦️"
+        mm >= 0.2 -> "💧"
+        condition.contains("Chuva", true) -> "🌦️"
+        condition.contains("Nublado", true) -> "☁️"
+        condition.contains("Sol", true) || condition.contains("Limpo", true) -> "☀️"
+        else -> "🌤️"
+    }
+
+    private fun mmColor(mm: Double): Int = when {
+        mm >= 10 -> red
+        mm >= 2.5 -> orange
+        mm >= 0.2 -> Color.parseColor("#2E7FE8")
+        else -> Color.parseColor("#33506E")
+    }
+
+    private fun mmPill(parent: LinearLayout, mm: Double): TextView {
+        val tv = TextView(this)
+        tv.text = "${rainSymbol(mm)} ${Fmt.mm(mm)} mm"
+        tv.textSize = 13f
+        tv.setTypeface(tv.typeface, Typeface.BOLD)
+        tv.setTextColor(Color.WHITE)
+        tv.background = rounded(mmColor(mm), 999)
+        tv.setPadding(dp(10), dp(4), dp(10), dp(4))
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.setMargins(dp(6), dp(2), dp(6), dp(2))
+        tv.layoutParams = params
+        parent.addView(tv)
+        return tv
+    }
+
+    private fun chip(parent: LinearLayout, label: String, color: Int): TextView {
+        val tv = TextView(this)
+        tv.text = label
+        tv.textSize = 12f
+        tv.setTypeface(tv.typeface, Typeface.BOLD)
+        tv.setTextColor(Color.WHITE)
+        tv.background = rounded(color, 999)
+        tv.setPadding(dp(10), dp(4), dp(10), dp(4))
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.setMargins(0, dp(4), dp(8), dp(4))
+        tv.layoutParams = params
+        parent.addView(tv)
+        return tv
+    }
+
+    private fun buildTabBar() {
+        if (!::tabBar.isInitialized) return
+        tabBar.removeAllViews()
+        val tabs = listOf(
+            "🌦️" to "Agora",
+            "💧" to "Chuva",
+            "📅" to "14 dias",
+            "🛰️" to "Fontes"
+        )
+        tabs.forEachIndexed { index, tab ->
+            val tv = TextView(this)
+            tv.text = "${tab.first}\n${tab.second}"
+            tv.textSize = 13f
+            tv.gravity = Gravity.CENTER
+            tv.setPadding(dp(4), dp(8), dp(4), dp(8))
+            if (index == currentTab) {
+                tv.setTextColor(Color.WHITE)
+                tv.setTypeface(tv.typeface, Typeface.BOLD)
+                tv.background = rounded(Color.parseColor("#2E7FE8"), 18)
+            } else {
+                tv.setTextColor(soft)
+            }
+            tv.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            tv.setOnClickListener {
+                currentTab = index
+                render()
+                scrollView.scrollTo(0, 0)
+            }
+            tabBar.addView(tv)
+        }
+    }
+
+    private fun compactHeader(title: String) {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(4), dp(4), dp(4), dp(4))
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = dp(12)
+        layout.layoutParams = params
+        container.addView(layout)
+        text(layout, title, 26f, true)
+        text(layout, "📍 ${place.label}", 15f, false, soft)
+        val updated = lastUpdated
+        if (updated != null) {
+            text(layout, "Atualizado às ${Fmt.hourMinute(updated)}", 12f, false, soft)
+        }
+        if (loading) text(layout, "Buscando fontes...", 14f, false, orange)
+        val buttons = row(layout)
+        button(buttons, "📍 GPS") { requestLocation() }
+        button(buttons, "🔎 Cidade") { showSearch() }
+        button(buttons, "↻ Atualizar") { load() }
+    }
+
     private fun load() {
         loading = true
         render()
@@ -191,16 +320,33 @@ class MainActivity : Activity() {
         val consensus = Logic.consensusHours(forecasts)
         val next24 = Logic.next24(consensus)
 
-        headerSection(consensus, next24)
-        alertsSection(next24)
-        chartSection(next24)
-        rainWindowSection(consensus)
-        summarySection(consensus)
-        nextDaysSection(consensus)
-        sourcesSection()
-        favoritesSection()
-        shortcutsSection()
-        notificationsSection()
+        buildTabBar()
+        when (currentTab) {
+            0 -> {
+                headerSection(consensus, next24)
+                alertsSection(next24)
+                summarySection(consensus)
+                rainWindowSection(consensus)
+                favoritesSection()
+            }
+            1 -> {
+                compactHeader("💧 Chuva hora a hora")
+                alertsSection(next24)
+                chartSection(next24)
+                rainWindowSection(consensus)
+            }
+            2 -> {
+                compactHeader("📅 Próximos 14 dias")
+                nextDaysSection(consensus)
+            }
+            else -> {
+                compactHeader("🛰️ Fontes e ajustes")
+                sourcesSection()
+                favoritesSection()
+                shortcutsSection()
+                notificationsSection()
+            }
+        }
     }
 
     private fun headerSection(consensus: List<HourForecast>, next24: List<HourForecast>) {
@@ -224,6 +370,7 @@ class MainActivity : Activity() {
         }
         if (now != null) {
             val tempRow = row(layout)
+            text(tempRow, rainSymbol(now.precipitationMM, now.condition), 46f)
             now.temperature?.let {
                 text(tempRow, "${it.toInt()}°", 76f, false)
             }
@@ -289,25 +436,78 @@ class MainActivity : Activity() {
     }
 
     private fun chartSection(next24: List<HourForecast>) {
-        val layout = card("Chuva nas próximas 24h (mm por hora)")
+        val layout = card("💧 Chuva nas próximas 24h")
         if (next24.isEmpty()) {
             text(layout, "Sem dados ainda. Toque em Atualizar.", 14f, false, soft)
             return
         }
+        val total = next24.sumOf { it.precipitationMM }
+        val peak = next24.maxByOrNull { it.precipitationMM }
+        val totalRow = row(layout)
+        text(totalRow, rainSymbol(total / 24.0), 34f)
+        text(totalRow, " ${Fmt.mm(total)}", 40f, true, Color.parseColor("#7FC4FF"))
+        text(totalRow, " mm em 24h", 16f, true, soft)
+        if (peak != null && peak.precipitationMM > 0) {
+            val peakRow = row(layout)
+            text(peakRow, "Pico às ${Fmt.hour(peak.time)}:", 14f, false, soft)
+            mmPill(peakRow, peak.precipitationMM)
+            text(peakRow, "em 1 hora", 14f, false, soft)
+        }
+
         val chart = ChartView(this, next24)
         chart.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(190)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(235)
         )
         layout.addView(chart)
-        next24.filter { it.precipitationMM >= 0.1 }.take(8).forEach { h ->
-            val parts = mutableListOf<String>()
-            parts.add(Fmt.hour(h.time))
-            if (h.condition.isNotEmpty()) parts.add(h.condition)
-            parts.add("${Fmt.mm(h.precipitationMM)} mm")
-            h.precipitationChance?.let { parts.add("${(it * 100).toInt()}%") }
-            h.temperature?.let { parts.add("${it.toInt()}°") }
-            h.windGustKMH?.let { parts.add("rajada ${it.toInt()} km/h") }
-            text(layout, parts.joinToString("  •  "), 13f, false, soft)
+
+        val legend = row(layout)
+        chip(legend, "💧 fraca", Color.parseColor("#2E7FE8"))
+        chip(legend, "🌦️ moderada", orange)
+        chip(legend, "⛈️ forte", red)
+
+        val accTitle = text(layout, "📈 CHUVA ACUMULADA", 12f, true, soft)
+        accTitle.letterSpacing = 0.12f
+        accTitle.setPadding(0, dp(14), 0, dp(4))
+        val accumulated = AccumulatedChartView(this, next24)
+        accumulated.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(150)
+        )
+        layout.addView(accumulated)
+
+        val hourTitle = text(layout, "🕐 HORA A HORA", 12f, true, soft)
+        hourTitle.letterSpacing = 0.12f
+        hourTitle.setPadding(0, dp(14), 0, dp(6))
+        for (h in next24) {
+            val hourRow = row(layout)
+            hourRow.setPadding(dp(10), dp(7), dp(10), dp(7))
+            if (h.precipitationMM >= 0.2) {
+                hourRow.background = rounded(Color.parseColor("#1F2E4A66"), 14)
+            }
+            val hourParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            hourParams.bottomMargin = dp(4)
+            hourRow.layoutParams = hourParams
+
+            val hourText = text(hourRow, Fmt.hour(h.time), 15f, true)
+            hourText.layoutParams = LinearLayout.LayoutParams(dp(48), LinearLayout.LayoutParams.WRAP_CONTENT)
+            val condition = if (h.condition.isNotEmpty()) h.condition else {
+                if (h.precipitationMM >= 0.2) "Chuva" else "Sem chuva"
+            }
+            val conditionText = text(
+                hourRow,
+                "${rainSymbol(h.precipitationMM, h.condition)} $condition",
+                13f, false, if (h.precipitationMM >= 0.2) Color.WHITE else soft
+            )
+            conditionText.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            mmPill(hourRow, h.precipitationMM)
+            val chance = h.precipitationChance?.let { "${(it * 100).toInt()}%" } ?: ""
+            val chanceText = text(hourRow, chance, 13f, true, Color.parseColor("#7FC4FF"))
+            chanceText.gravity = Gravity.END
+            chanceText.layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
     }
 
@@ -363,38 +563,76 @@ class MainActivity : Activity() {
             text(layout, "Rajada máxima prevista: ${it.toInt()} km/h", 14f, false, soft)
         }
         summary.peakHours.forEach { h ->
-            text(layout, "Pico às ${Fmt.hour(h.time)}: ${Fmt.mm(h.precipitationMM)} mm/h")
+            val peakRow = row(layout)
+            text(peakRow, "Pico às ${Fmt.hour(h.time)}:", 14f, false, soft)
+            mmPill(peakRow, h.precipitationMM)
+            text(peakRow, "em 1 hora", 14f, false, soft)
         }
     }
 
     private fun nextDaysSection(consensus: List<HourForecast>) {
-        val layout = card("Próximos 14 dias (consenso)")
-        var any = false
-        for (offset in 0 until 14) {
-            val summary = Logic.summary(forecasts, consensus, offset) ?: continue
-            any = true
-            val date = Fmt.startOfDay(offset)
-            val color = when {
-                summary.medianMM >= 20 -> red
-                summary.medianMM >= 5 -> orange
-                summary.medianMM >= 1 -> Color.parseColor("#4DA3FF")
-                else -> soft
+        val layout = card("📅 Chuva dia a dia (consenso)")
+        val summaries = (0 until 14).mapNotNull { offset ->
+            val summary = Logic.summary(forecasts, consensus, offset) ?: return@mapNotNull null
+            Triple(offset, Fmt.startOfDay(offset), summary)
+        }
+        if (summaries.isEmpty()) {
+            text(layout, "Sem dados ainda.", 14f, false, soft)
+            return
+        }
+        val daily = DailyChartView(
+            this,
+            summaries.map { Fmt.dayShort(it.second).substringBefore(" ") to it.third.medianMM }
+        )
+        daily.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(190)
+        )
+        layout.addView(daily)
+
+        val legend = row(layout)
+        chip(legend, "☀️ seco", Color.parseColor("#33506E"))
+        chip(legend, "💧 fraco", Color.parseColor("#2E7FE8"))
+        chip(legend, "🌦️ moderado", orange)
+        chip(legend, "⛈️ forte", red)
+
+        for ((offset, date, summary) in summaries) {
+            val dayRow = row(layout)
+            dayRow.setPadding(dp(12), dp(9), dp(12), dp(9))
+            dayRow.background = rounded(Color.parseColor("#1F2E4A66"), 16)
+            val dayParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            dayParams.topMargin = dp(8)
+            dayRow.layoutParams = dayParams
+
+            val left = LinearLayout(this)
+            left.orientation = LinearLayout.VERTICAL
+            left.layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            dayRow.addView(left)
+            val dayName = when (offset) {
+                0 -> "Hoje"
+                1 -> "Amanhã"
+                else -> Fmt.dayShort(date)
             }
-            val bars = "█".repeat(
-                (summary.medianMM / 3).toInt().coerceIn(0, 10)
-            )
+            text(left, "$dayName  ${rainSymbol(summary.medianMM / 6.0)}", 16f, true)
             text(
-                layout,
-                "${Fmt.dayShort(date)}   ${Fmt.mm(summary.medianMM)} mm  $bars",
-                15f, summary.medianMM >= 1, color
-            )
-            text(
-                layout,
+                left,
                 "modelos ${Fmt.mm(summary.minMM)} a ${Fmt.mm(summary.maxMM)} mm",
                 12f, false, soft
             )
+            val peak = summary.peakHours.maxByOrNull { it.precipitationMM }
+            if (peak != null) {
+                text(
+                    left,
+                    "pico ${Fmt.hour(peak.time)} com ${Fmt.mm(peak.precipitationMM)} mm/h",
+                    12f, false, soft
+                )
+            }
+            mmPill(dayRow, summary.medianMM)
         }
-        if (!any) text(layout, "Sem dados ainda.", 14f, false, soft)
     }
 
     private fun sourcesSection() {
@@ -440,7 +678,7 @@ class MainActivity : Activity() {
                 val mmText = if (forecast.source == SourceKind.CPTEC) {
                     ""
                 } else {
-                    "  ${Fmt.mm(day.precipitationMM)} mm"
+                    "  ${rainSymbol(day.precipitationMM / 6.0)} ${Fmt.mm(day.precipitationMM)} mm"
                 }
                 val chance = day.precipitationChance?.let { "  ${(it * 100).toInt()}%" } ?: ""
                 val uv = day.uvMax?.let { "  UV ${it.toInt()}" } ?: ""
@@ -461,7 +699,7 @@ class MainActivity : Activity() {
                     }
                     for (h in day.hours) {
                         val parts = mutableListOf(Fmt.hour(h.time))
-                        parts.add("${Fmt.mm(h.precipitationMM)} mm")
+                        parts.add("${rainSymbol(h.precipitationMM, h.condition)} ${Fmt.mm(h.precipitationMM)} mm")
                         h.precipitationChance?.let { parts.add("${(it * 100).toInt()}%") }
                         h.temperature?.let { parts.add("${it.toInt()}°") }
                         h.humidity?.let { parts.add("umidade ${it.toInt()}%") }
