@@ -54,7 +54,15 @@ class MainActivity : Activity() {
         Notifier.ensureChannel(this)
 
         val scroll = ScrollView(this)
-        scroll.setBackgroundColor(bg)
+        val gradient = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.parseColor("#0E3A6E"),
+                Color.parseColor("#0A2748"),
+                Color.parseColor("#06182E")
+            )
+        )
+        scroll.background = gradient
         container = LinearLayout(this)
         container.orientation = LinearLayout.VERTICAL
         container.setPadding(dp(16), dp(20), dp(16), dp(28))
@@ -95,8 +103,13 @@ class MainActivity : Activity() {
     private fun card(title: String): LinearLayout {
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
-        layout.background = rounded(cardBg)
-        layout.setPadding(dp(16), dp(14), dp(16), dp(14))
+        val glass = GradientDrawable()
+        glass.shape = GradientDrawable.RECTANGLE
+        glass.cornerRadius = dp(24).toFloat()
+        glass.setColor(Color.parseColor("#1F2E4A66"))
+        glass.setStroke(dp(1), Color.parseColor("#2EFFFFFF"))
+        layout.background = glass
+        layout.setPadding(dp(18), dp(16), dp(18), dp(16))
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -104,7 +117,11 @@ class MainActivity : Activity() {
         params.bottomMargin = dp(12)
         layout.layoutParams = params
         container.addView(layout)
-        if (title.isNotEmpty()) text(layout, title, 16f, true)
+        if (title.isNotEmpty()) {
+            val titleView = text(layout, title.uppercase(), 12f, true, soft)
+            titleView.letterSpacing = 0.12f
+            titleView.setPadding(0, 0, 0, dp(8))
+        }
         return layout
     }
 
@@ -113,7 +130,14 @@ class MainActivity : Activity() {
         b.text = label
         b.isAllCaps = false
         b.setTextColor(Color.WHITE)
-        b.background = rounded(accent, 12)
+        b.textSize = 14f
+        val pill = GradientDrawable()
+        pill.shape = GradientDrawable.RECTANGLE
+        pill.cornerRadius = dp(999).toFloat()
+        pill.setColor(Color.parseColor("#2E4A73"))
+        pill.setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+        b.background = pill
+        b.setPadding(dp(16), dp(8), dp(16), dp(8))
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -167,7 +191,7 @@ class MainActivity : Activity() {
         val consensus = Logic.consensusHours(forecasts)
         val next24 = Logic.next24(consensus)
 
-        headerSection()
+        headerSection(consensus, next24)
         alertsSection(next24)
         chartSection(next24)
         rainWindowSection(consensus)
@@ -179,13 +203,54 @@ class MainActivity : Activity() {
         notificationsSection()
     }
 
-    private fun headerSection() {
-        val layout = card("")
-        text(layout, "Tempo Certo", 24f, true)
-        text(layout, place.label, 18f, true, soft)
+    private fun headerSection(consensus: List<HourForecast>, next24: List<HourForecast>) {
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(dp(4), dp(8), dp(4), dp(4))
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.bottomMargin = dp(12)
+        layout.layoutParams = params
+        container.addView(layout)
+
+        val brand = text(layout, "TEMPO CERTO", 12f, true, soft)
+        brand.letterSpacing = 0.25f
+        text(layout, place.label, 30f, true)
+
+        val now = consensus.minByOrNull {
+            kotlin.math.abs(it.time - System.currentTimeMillis())
+        }
+        if (now != null) {
+            val tempRow = row(layout)
+            now.temperature?.let {
+                text(tempRow, "${it.toInt()}°", 76f, false)
+            }
+            val side = LinearLayout(this)
+            side.orientation = LinearLayout.VERTICAL
+            side.setPadding(dp(14), dp(18), 0, 0)
+            tempRow.addView(side)
+            if (now.condition.isNotEmpty()) text(side, now.condition, 16f, true)
+            now.apparentTemperature?.let {
+                text(side, "Sensação de ${it.toInt()}°", 14f, false, soft)
+            }
+            val today = Logic.summary(forecasts, consensus, 0)
+            if (today != null) {
+                text(side, "Hoje: ${Fmt.mm(today.medianMM)} mm de chuva", 14f, false, soft)
+            }
+        }
+        val total24 = next24.sumOf { it.precipitationMM }
+        if (next24.isNotEmpty()) {
+            text(
+                layout,
+                "💧 ${Fmt.mm(total24)} mm nas próximas 24h",
+                15f, true, Color.parseColor("#7FC4FF")
+            )
+        }
         val updated = lastUpdated
         if (updated != null) {
-            text(layout, "Atualizado às ${Fmt.hourMinute(updated)}", 13f, false, soft)
+            text(layout, "Atualizado às ${Fmt.hourMinute(updated)}", 12f, false, soft)
         }
         if (loading) text(layout, "Buscando fontes...", 14f, false, orange)
         val buttons = row(layout)
@@ -284,10 +349,13 @@ class MainActivity : Activity() {
             text(layout, "Sem dados ainda.", 14f, false, soft)
             return
         }
-        text(layout, summary.text, 17f, true)
+        text(layout, summary.text, 18f, true)
+        val bigRow = row(layout)
+        text(bigRow, Fmt.mm(summary.medianMM), 44f, true, Color.parseColor("#7FC4FF"))
+        text(bigRow, " mm", 18f, true, soft)
         text(
             layout,
-            "Estimativa: ${Fmt.mm(summary.medianMM)} mm (modelos entre ${Fmt.mm(summary.minMM)} e ${Fmt.mm(summary.maxMM)} mm)"
+            "Modelos entre ${Fmt.mm(summary.minMM)} e ${Fmt.mm(summary.maxMM)} mm"
         )
         text(layout, "${summary.sourcesWithRain} de ${summary.sourcesTotal} modelos indicam 1 mm ou mais")
         text(layout, "Confiança ${summary.confidence}", 14f, false, soft)
@@ -312,10 +380,18 @@ class MainActivity : Activity() {
                 summary.medianMM >= 1 -> Color.parseColor("#4DA3FF")
                 else -> soft
             }
+            val bars = "█".repeat(
+                (summary.medianMM / 3).toInt().coerceIn(0, 10)
+            )
             text(
                 layout,
-                "${Fmt.dayShort(date)}   ${Fmt.mm(summary.minMM)}-${Fmt.mm(summary.maxMM)} mm   ${Fmt.mm(summary.medianMM)} mm",
+                "${Fmt.dayShort(date)}   ${Fmt.mm(summary.medianMM)} mm  $bars",
                 15f, summary.medianMM >= 1, color
+            )
+            text(
+                layout,
+                "modelos ${Fmt.mm(summary.minMM)} a ${Fmt.mm(summary.maxMM)} mm",
+                12f, false, soft
             )
         }
         if (!any) text(layout, "Sem dados ainda.", 14f, false, soft)
@@ -339,7 +415,14 @@ class MainActivity : Activity() {
                 "${if (expanded) "▾" else "▸"} ${forecast.source.label}",
                 16f, true
             )
-            header.setPadding(0, dp(10), 0, dp(6))
+            header.background = rounded(Color.parseColor("#2E4A73"), 14)
+            header.setPadding(dp(14), dp(10), dp(14), dp(10))
+            val headerParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            headerParams.topMargin = dp(10)
+            header.layoutParams = headerParams
             header.setOnClickListener {
                 if (expanded) expandedSources.remove(forecast.source)
                 else expandedSources.add(forecast.source)
@@ -557,10 +640,6 @@ class MainActivity : Activity() {
                 }
                 useLocation(location)
             }
-            override fun onProviderEnabled(provider: String) {}
-            override fun onProviderDisabled(provider: String) {}
-            @Deprecated("deprecated")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
         }
         try {
             manager.requestLocationUpdates(
