@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Tempo Certo</string>
+    <string name="app_name">Gravador Borba</string>
+    <string name="accessibility_description">Detecta quando uma ligação normal ou do WhatsApp começa e termina, para iniciar e parar a gravação automaticamente, e clica no botão de viva-voz na tela da ligação para o microfone captar o outro lado. Não lê mensagens nem envia dados para a internet.</string>
 </resources>
